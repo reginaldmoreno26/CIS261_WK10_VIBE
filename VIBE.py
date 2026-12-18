@@ -2,99 +2,76 @@
 #CIS261
 #WK10 VIBE Coding
 
-import os
-import sys
 from dataclasses import dataclass, field
 
-
 DATA_FILE = "student_grades.txt"
+VALID_GRADES = {"A", "B", "C", "D", "F"}
 
 
 @dataclass
 class Student:
+    """Stores a student's scores and automatically computes average and grade."""
+
     name: str
     id: str
     test1: float
     test2: float
     test3: float
+    # Computed fields are excluded from __init__ and set in __post_init__
     average: float = field(init=False)
     grade: str = field(init=False)
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         scores = (self.test1, self.test2, self.test3)
         if not all(0 <= score <= 100 for score in scores):
-            raise ValueError("Test scores must be between 0 and 100.")
-        self.average = (self.test1 + self.test2 + self.test3) / 3
-        if self.average >= 90:
-            self.grade = "A"
-        elif self.average >= 80:
-            self.grade = "B"
-        elif self.average >= 70:
-            self.grade = "C"
-        elif self.average >= 60:
-            self.grade = "D"
-        else:
-            self.grade = "F"
+            raise ValueError("All test scores must be between 0 and 100.")
+        self.average = sum(scores) / len(scores)
+        self.grade = calculate_letter_grade(self.average)
 
 
-def get_menu_choice():
-    """Read one menu key so Escape can exit immediately in a terminal."""
-    if not sys.stdin.isatty():
-        return input("Choice: ").strip()
-
-    print("Choice: ", end="", flush=True)
-    if os.name == "nt":
-        import msvcrt
-
-        choice = msvcrt.getwch()
-        if choice in ("\x00", "\xe0"):
-            msvcrt.getwch()
-    else:
-        import termios
-        import tty
-
-        file_descriptor = sys.stdin.fileno()
-        previous_settings = termios.tcgetattr(file_descriptor)
-        try:
-            tty.setcbreak(file_descriptor)
-            choice = sys.stdin.read(1)
-        finally:
-            termios.tcsetattr(
-                file_descriptor, termios.TCSADRAIN, previous_settings
-            )
-
-    print("ESC" if choice == "\x1b" else choice)
-    if choice in ("\x04", ""):
-        raise EOFError
-    return choice.strip()
+def calculate_letter_grade(average: float) -> str:
+    """Convert a numeric average (0-100) into a standard letter grade."""
+    if average >= 90:
+        return "A"
+    if average >= 80:
+        return "B"
+    if average >= 70:
+        return "C"
+    if average >= 60:
+        return "D"
+    return "F"
 
 
-def get_required_text(prompt):
+def get_required_text(prompt: str) -> str:
+    """Prompt until non-empty text without the pipe delimiter is entered."""
     while True:
         value = input(prompt).strip()
         if not value:
-            print("This field cannot be blank.")
+            print("Error: This field cannot be blank.")
         elif "|" in value:
-            print("The pipe character (|) cannot be used in this field.")
+            # Pipe '|' is our file delimiter, so allowing it would corrupt rows
+            print("Error: The pipe character (|) cannot be used.")
         else:
             return value
 
 
-def get_test_score(test_number):
+def get_test_score(test_number: int) -> float:
+    """Prompt until a valid numeric score between 0 and 100 is entered."""
     while True:
         try:
             score = float(input(f"Test {test_number} score (0-100): "))
         except ValueError:
-            print("Enter a valid number.")
+            print("Error: Please enter a valid number.")
             continue
 
         if 0 <= score <= 100:
             return score
-        print("Scores must be between 0 and 100.")
+        print("Error: Score must be between 0 and 100.")
 
 
-def add_student(students):
-    print("\nEnter student information:")
+def add_student(students: list[Student]) -> None:
+    """Collect validated student info, create a Student object, and store it."""
+    print("\n--- Add a New Student ---")
     student = Student(
         name=get_required_text("Name: "),
         id=get_required_text("Student ID: "),
@@ -104,22 +81,25 @@ def add_student(students):
     )
     students.append(student)
     print(
-        f"Added {student.name}. Average: {student.average:.2f}, "
-        f"Grade: {student.grade}"
+        f"Added {student.name} ({student.id}) | "
+        f"Average: {student.average:.2f} | Grade: {student.grade}"
     )
 
 
-def display_students(students):
+def display_students(students: list[Student]) -> None:
+    """Print student records in a dynamically aligned table."""
     if not students:
         print("\nNo student records to display.")
         return
 
-    name_width = max(len("Name"), *(len(student.name) for student in students))
-    id_width = max(len("Student ID"), *(len(student.id) for student in students))
+    # Calculate column widths dynamically so long names/IDs never break layout
+    name_width = max(len("Name"), *(len(s.name) for s in students))
+    id_width = max(len("Student ID"), *(len(s.id) for s in students))
+
     header = (
         f"{'Name':<{name_width}}  {'Student ID':<{id_width}}  "
         f"{'Test 1':>7}  {'Test 2':>7}  {'Test 3':>7}  "
-        f"{'Average':>7}  Grade"
+        f"{'Average':>7}  {'Grade':>5}"
     )
     print()
     print(header)
@@ -129,40 +109,46 @@ def display_students(students):
             f"{student.name:<{name_width}}  {student.id:<{id_width}}  "
             f"{student.test1:7.2f}  {student.test2:7.2f}  "
             f"{student.test3:7.2f}  {student.average:7.2f}  "
-            f"{student.grade}"
+            f"{student.grade:>5}"
         )
 
 
-def display_class_statistics(students):
+def search_student(students: list[Student]) -> None:
+    """Search student records by name using case-insensitive partial matching."""
+    if not students:
+        print("\nNo student records are available to search.")
+        return
+
+    query = input("\nEnter student name to search: ").strip()
+    if not query:
+        print("Search cancelled: no name entered.")
+        return
+
+    # casefold() handles case-insensitive matching more thoroughly than lower()
+    matches = [s for s in students if query.casefold() in s.name.casefold()]
+    if matches:
+        print(f"\nFound {len(matches)} matching record(s):")
+        display_students(matches)
+    else:
+        print(f"No student found matching '{query}'.")
+
+
+def display_class_statistics(students: list[Student]) -> None:
+    """Display highest, lowest, and overall average across all students."""
     if not students:
         print("\nNo student records are available for statistics.")
         return
 
     averages = [student.average for student in students]
-    print("\nClass Statistics")
-    print(f"Highest average: {max(averages):.2f}")
-    print(f"Lowest average:  {min(averages):.2f}")
-    print(f"Class average:   {sum(averages) / len(averages):.2f}")
+    print("\n--- Class Statistics ---")
+    print(f"Total Students:  {len(students)}")
+    print(f"Highest Average: {max(averages):.2f}")
+    print(f"Lowest Average:  {min(averages):.2f}")
+    print(f"Class Average:   {sum(averages) / len(averages):.2f}")
 
 
-def search_student(students):
-    if not students:
-        print("\nNo student records are available to search.")
-        return
-
-    search_name = input("\nEnter the student's name to search: ").strip()
-    matches = [
-        student
-        for student in students
-        if search_name.casefold() in student.name.casefold()
-    ]
-    if matches:
-        display_students(matches)
-    else:
-        print(f"No student found matching '{search_name}'.")
-
-
-def save_students(students):
+def save_students(students: list[Student]) -> bool:
+    """Write all student records to the pipe-delimited text file."""
     try:
         with open(DATA_FILE, "w", encoding="utf-8") as file:
             for student in students:
@@ -172,89 +158,97 @@ def save_students(students):
                     f"{student.average:.2f}|{student.grade}\n"
                 )
     except OSError as error:
-        print(f"Unable to save student records to {DATA_FILE}: {error}")
+        print(f"Error: Unable to save records to '{DATA_FILE}': {error}")
         return False
 
-    print(f"Student records saved to {DATA_FILE}.")
+    print(f"Saved {len(students)} record(s) to '{DATA_FILE}'.")
     return True
 
 
-def load_students():
-    students = []
+def parse_student_line(line: str) -> Student:
+    """Parse and validate a single pipe-delimited record from the data file."""
+    fields = line.split("|")
+    if len(fields) != 7:
+        raise ValueError("Expected 7 pipe-delimited fields.")
+
+    name, student_id, t1, t2, t3, stored_avg, stored_grade = fields
+    if not name or not student_id:
+        raise ValueError("Name and Student ID cannot be empty.")
+
+    # Verify stored average is numeric and stored grade is a valid letter
+    float(stored_avg)
+    if stored_grade not in VALID_GRADES:
+        raise ValueError("Invalid letter grade in file.")
+
+    return Student(
+        name=name,
+        id=student_id,
+        test1=float(t1),
+        test2=float(t2),
+        test3=float(t3),
+    )
+
+
+def load_students() -> list[Student]:
+    """Load student records on startup, handling first runs and bad lines."""
+    students: list[Student] = []
     try:
         with open(DATA_FILE, "r", encoding="utf-8") as file:
-            for line_number, line in enumerate(file, start=1):
-                fields = line.rstrip("\n").split("|")
-                if len(fields) != 7:
-                    print(f"Skipping malformed record on line {line_number}.")
+            for line_number, raw_line in enumerate(file, start=1):
+                line = raw_line.strip()
+                if not line:
                     continue
                 try:
-                    student = Student(
-                        name=fields[0],
-                        id=fields[1],
-                        test1=float(fields[2]),
-                        test2=float(fields[3]),
-                        test3=float(fields[4]),
-                    )
-                    float(fields[5])
-                    if not fields[0] or not fields[1] or fields[6] not in {
-                        "A",
-                        "B",
-                        "C",
-                        "D",
-                        "F",
-                    }:
-                        raise ValueError("invalid student data")
-                except ValueError:
-                    print(f"Skipping invalid record on line {line_number}.")
-                    continue
-                students.append(student)
+                    students.append(parse_student_line(line))
+                except ValueError as error:
+                    print(f"Warning: Skipping line {line_number} ({error}).")
     except FileNotFoundError:
-        print(f"No saved records found. They will be created in {DATA_FILE}.")
+        # Expected on the very first run before any data has been saved
+        print(f"No existing file found. '{DATA_FILE}' will be created on exit.")
+        return []
     except (OSError, UnicodeError) as error:
-        print(f"Unable to load student records from {DATA_FILE}: {error}")
+        print(f"Error: Could not read '{DATA_FILE}': {error}")
         return []
 
-    if students:
-        print(f"Loaded {len(students)} student record(s) from {DATA_FILE}.")
+    print(f"Loaded {len(students)} student record(s) from '{DATA_FILE}'.")
     return students
 
 
-def display_menu():
-    print("\nStudent Grade Calculator")
-    print("1. Add a student")
-    print("2. Display all students")
-    print("3. Display class statistics")
-    print("4. Search students by name")
-    print("5. Save student records")
-    print("Press ESC to save and exit.")
+def display_menu() -> None:
+    """Print the main menu options."""
+    print("\n=== Student Grade Calculator ===")
+    print("1. Add a New Student")
+    print("2. Display All Students")
+    print("3. Search by Name")
+    print("4. View Class Statistics")
+    print("5. Save and Exit (or type ESC)")
 
 
-def main():
+def main() -> None:
+    """Main program loop handling user choices and clean exit."""
     students = load_students()
+
     try:
         while True:
             display_menu()
-            choice = get_menu_choice()
-            if choice == "\x1b":
-                save_students(students)
-                print("Goodbye!")
-                break
+            choice = input("Enter choice (1-5 or ESC): ").strip()
+
             if choice == "1":
                 add_student(students)
-                save_students(students)
             elif choice == "2":
                 display_students(students)
             elif choice == "3":
-                display_class_statistics(students)
-            elif choice == "4":
                 search_student(students)
-            elif choice == "5":
+            elif choice == "4":
+                display_class_statistics(students)
+            elif choice == "5" or choice.upper() == "ESC" or choice == "\x1b":
                 save_students(students)
+                print("Exiting program. Goodbye!")
+                return
             else:
-                print("Invalid choice. Select 1-5 or press ESC to exit.")
+                print("Invalid choice. Please enter 1-5 or type ESC to exit.")
     except (EOFError, KeyboardInterrupt):
-        print("\nInput closed. Saving student records before exiting.")
+        print("\nProgram interrupted. Saving records before exit...")
         save_students(students)
 
 
